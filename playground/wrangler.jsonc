@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "asteroid",
+  "compatibility_date": "2026-11-20",
+  // Static assets only: the interpreter runs in the visitor's browser as WebAssembly.
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  },
+  "workers_dev": false,
+  "routes": [
+    {
+      // Workers Custom Domain: Cloudflare creates the DNS record and certificate
+      "pattern": "asteroid.rohankhatua.dev",
+      "custom_domain": true
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}

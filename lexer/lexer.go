@@ -50,6 +50,7 @@ func (l *Lexer) NextToken() token.Token {
 	// check the current character and assign the token type accordingly
 
 	l.skipWhitespace()
+	start := l.position
 
 	switch l.ch {
 	case '=':
@@ -108,11 +109,13 @@ func (l *Lexer) NextToken() token.Token {
 			tok.Literal = l.readIdentifier()
 			// check if the identifier is a keyword - if it is set the token type to the keyword type
 			tok.Type = token.LookupIdent(tok.Literal)
+			tok.Start, tok.End = start, l.position
 			return tok
 		} else if utils.IsDigit(l.ch) {
 			// if the character is a digit - read the number
 			tok.Type = token.INT
 			tok.Literal = l.readNumber()
+			tok.Start, tok.End = start, l.position
 			return tok
 		} else {
 			tok = newToken(token.ILLEGAL, l.ch)
@@ -120,6 +123,12 @@ func (l *Lexer) NextToken() token.Token {
 	}
 
 	l.readChar()
+	if tok.Type == token.EOF {
+		// past the end, position keeps growing; pin EOF to the end of input
+		tok.Start, tok.End = len(l.input), len(l.input)
+	} else {
+		tok.Start, tok.End = start, l.position
+	}
 	return tok
 }
 

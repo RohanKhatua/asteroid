@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Asteroid Playground · a Go interpreter's lexer and parser in your browser</title>
+    <meta
+      name="description"
+      content="Type Asteroid code, a Monkey-style language from Writing an Interpreter in Go, and watch its Go lexer and parser (compiled to WebAssembly) turn it into tokens and a syntax tree."
+    />
+    <meta name="theme-color" content="#ffffff" />
+    <meta property="og:title" content="Asteroid Playground" />
+    <meta property="og:description" content="Watch a Go interpreter's lexer and parser work on your code, in the browser." />
+    <meta property="og:url" content="https://asteroid.rohankhatua.dev" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Mona+Sans:wdth,wght@100..125,400..800&display=swap"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>The Asteroid Playground needs JavaScript to run the interpreter.</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
