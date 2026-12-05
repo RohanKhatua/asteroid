@@ -1,15 +1,23 @@
-// Package inspect runs Asteroid's lexer and parser over a program and returns
-// what each stage produced as plain, JSON-ready data. The browser playground
-// (cmd/wasm) calls it to show the token stream and the syntax tree.
+// Package inspect runs Asteroid's lexer, parser and evaluator over a program
+// and returns what each stage produced as plain, JSON-ready data. The browser
+// playground (cmd/wasm) calls it to show the tokens, the syntax tree and the
+// result.
 package inspect
 
 import (
 	"asteroid/ast"
+	"asteroid/evaluator"
 	"asteroid/lexer"
+	"asteroid/object"
 	"asteroid/parser"
 	"asteroid/token"
-	"sort"
+	"bytes"
+	"strconv"
+	"strings"
 )
+
+// MaxOutput caps how much a program can print with puts.
+const MaxOutput = 64 << 10
 
 // Token is one token from the lexer. Start and End are byte offsets.
 type Token struct {
@@ -20,154 +28,200 @@ type Token struct {
 }
 
 // Node is one node of the syntax tree, with the byte span of source it covers.
+// Role says what the node is to its parent (condition, body, argument…).
 type Node struct {
 	Kind     string `json:"kind"`
 	Value    string `json:"value,omitempty"`
-	Note     string `json:"note,omitempty"`
+	Role     string `json:"role,omitempty"`
 	Start    int    `json:"start"`
 	End      int    `json:"end"`
 	Children []Node `json:"children,omitempty"`
 }
 
-// Result is everything the lexer and parser produced for one program.
-type Result struct {
-	Tokens  []Token  `json:"tokens"`
-	Program Node     `json:"program"`
-	Errors  []string `json:"errors"`
+// Problem is an error with the span of source it points at.
+type Problem struct {
+	Message string `json:"message"`
+	Start   int    `json:"start"`
+	End     int    `json:"end"`
 }
 
-const (
-	noteExpression = "expression not parsed yet: the parser skips to the semicolon"
-	noteSkipped    = "not part of any statement: the parser only knows let and return so far"
-)
+// Evaluation is what running the program produced. It is absent when the
+// program has parse errors.
+type Evaluation struct {
+	Output    string   `json:"output"`
+	Truncated bool     `json:"truncated,omitempty"`
+	Value     string   `json:"value,omitempty"` // Inspect() of the final value
+	Type      string   `json:"type,omitempty"`  // its object type, "" if the program has no value
+	Error     *Problem `json:"error,omitempty"`
+}
 
-// Inspect lexes and parses src.
-func Inspect(src string) Result {
-	toks := lex(src)
+// Result is everything the three stages produced for one program.
+type Result struct {
+	Tokens  []Token     `json:"tokens"`
+	Program Node        `json:"program"`
+	Errors  []Problem   `json:"errors"`
+	Eval    *Evaluation `json:"eval,omitempty"`
+}
+
+// Inspect lexes, parses and (if it parsed cleanly) evaluates src.
+func Inspect(src string) Result { return run(src, true) }
+
+// Parse lexes and parses src without evaluating it. The playground uses it
+// to still show tokens and the tree for a program whose run timed out.
+func Parse(src string) Result { return run(src, false) }
+
+func run(src string, evaluate bool) Result {
+	res := Result{Errors: []Problem{}}
+
+	l := lexer.New(src)
+	for {
+		t := l.NextToken()
+		res.Tokens = append(res.Tokens, Token{Type: string(t.Type), Literal: t.Literal, Start: t.Start, End: t.End})
+		if t.Type == token.EOF {
+			break
+		}
+	}
+
 	p := parser.New(lexer.New(src))
 	program := p.ParseProgram()
-
-	res := Result{
-		Tokens:  make([]Token, len(toks)),
-		Program: Node{Kind: "Program", Start: 0, End: len(src), Children: []Node{}},
-		Errors:  append([]string{}, p.Errors()...),
+	res.Program = node(program, "")
+	res.Program.Start, res.Program.End = 0, len(src)
+	for _, e := range p.ErrorDetails() {
+		res.Errors = append(res.Errors, Problem{Message: e.Message, Start: e.Start, End: e.End})
 	}
-	for i, t := range toks {
-		res.Tokens[i] = Token{Type: string(t.Type), Literal: t.Literal, Start: t.Start, End: t.End}
-	}
-
-	// Index tokens by start offset so a statement's token can be found in the stream.
-	at := make(map[int]int, len(toks))
-	for i, t := range toks {
-		if _, seen := at[t.Start]; !seen {
-			at[t.Start] = i
-		}
+	if len(res.Errors) > 0 || !evaluate {
+		return res
 	}
 
-	covered := make([]bool, len(toks))
-	var stmts []Node
-	for _, s := range program.Statements {
-		// A statement that failed to parse comes back as a typed nil pointer
-		// (parseLetStatement returns a nil *ast.LetStatement), which is not
-		// == nil as an ast.Statement. Its tokens show up as Skipped instead.
-		if ls, ok := s.(*ast.LetStatement); ok && ls == nil {
-			continue
-		}
-		if rs, ok := s.(*ast.ReturnStatement); ok && rs == nil {
-			continue
-		}
-		n, first, last := statementNode(src, s, toks, at)
-		for i := first; i <= last && i < len(toks); i++ {
-			covered[i] = true
-		}
-		stmts = append(stmts, n)
-	}
+	env := object.NewEnvironment()
+	out := &limitedBuffer{max: MaxOutput}
+	env.SetOutput(out)
+	value := evaluator.Eval(program, env)
 
-	// Runs of tokens the parser passed over become Skipped nodes, so the tree
-	// accounts for the whole program.
-	nodes := stmts
-	for i := 0; i < len(toks); i++ {
-		if covered[i] || toks[i].Type == token.EOF {
-			continue
-		}
-		j := i
-		for j+1 < len(toks) && !covered[j+1] && toks[j+1].Type != token.EOF {
-			j++
-		}
-		nodes = append(nodes, Node{
-			Kind: "Skipped", Note: noteSkipped,
-			Value: text(src, toks[i].Start, toks[j].End),
-			Start: toks[i].Start, End: toks[j].End,
-		})
-		i = j
+	ev := &Evaluation{Output: out.String(), Truncated: out.truncated}
+	if e, ok := value.(*object.Error); ok {
+		ev.Error = &Problem{Message: e.Message, Start: e.Start, End: e.End}
+	} else if value != nil {
+		ev.Value = value.Inspect()
+		ev.Type = string(value.Type())
 	}
-	sort.SliceStable(nodes, func(a, b int) bool { return nodes[a].Start < nodes[b].Start })
-	res.Program.Children = append(res.Program.Children, nodes...)
+	res.Eval = ev
 	return res
 }
 
-// statementNode builds the node for a parsed statement and returns the
-// indexes of its first and last tokens. The parser keeps only a statement's
-// first token, so its extent is found the way the parser found it: up to the
-// next semicolon, or EOF.
-func statementNode(src string, s ast.Statement, toks []token.Token, at map[int]int) (Node, int, int) {
-	var first int
-	switch s := s.(type) {
-	case *ast.LetStatement:
-		first = at[s.Token.Start]
-	case *ast.ReturnStatement:
-		first = at[s.Token.Start]
-	}
-	last := first
-	for last < len(toks)-1 && toks[last].Type != token.SEMICOLON && toks[last].Type != token.EOF {
-		last++
-	}
-	end := toks[last].End
-	if toks[last].Type == token.EOF && last > first {
-		end = toks[last-1].End // a missing semicolon: end at the last real token
-	}
-	n := Node{Start: toks[first].Start, End: end}
-
-	// the expression is everything between the lead tokens and the semicolon
-	exprFrom := first + 1
-	switch s := s.(type) {
-	case *ast.LetStatement:
-		n.Kind = "LetStatement"
-		n.Value = s.Name.Value
-		n.Children = append(n.Children, Node{
-			Kind: "Identifier", Value: s.Name.Value,
-			Start: s.Name.Token.Start, End: s.Name.Token.End,
-		})
-		exprFrom = first + 3 // let <name> =
-	case *ast.ReturnStatement:
-		n.Kind = "ReturnStatement"
-	}
-	exprTo := last - 1 // the semicolon (or EOF) is not part of the expression
-	if exprFrom <= exprTo {
-		n.Children = append(n.Children, Node{
-			Kind: "Expression", Note: noteExpression,
-			Value: text(src, toks[exprFrom].Start, toks[exprTo].End),
-			Start: toks[exprFrom].Start, End: toks[exprTo].End,
-		})
-	}
-	return n, first, last
-}
-
-func lex(src string) []token.Token {
-	l := lexer.New(src)
-	var toks []token.Token
-	for {
-		t := l.NextToken()
-		toks = append(toks, t)
-		if t.Type == token.EOF {
-			return toks
+func node(n ast.Node, role string) Node {
+	pos := n.Pos()
+	out := Node{Role: role, Start: pos.Start, End: pos.End}
+	add := func(role string, c ast.Node) {
+		if c != nil {
+			out.Children = append(out.Children, node(c, role))
 		}
 	}
+
+	switch n := n.(type) {
+	case *ast.Program:
+		out.Kind = "Program"
+		for _, s := range n.Statements {
+			add("", s)
+		}
+	case *ast.LetStatement:
+		out.Kind = "LetStatement"
+		out.Value = n.Name.Value
+		add("name", n.Name)
+		add("value", n.Value)
+	case *ast.ReturnStatement:
+		out.Kind = "ReturnStatement"
+		if n.ReturnValue != nil {
+			add("value", n.ReturnValue)
+		}
+	case *ast.ExpressionStatement:
+		out.Kind = "ExpressionStatement"
+		add("", n.Expression)
+	case *ast.BlockStatement:
+		out.Kind = "BlockStatement"
+		for _, s := range n.Statements {
+			add("", s)
+		}
+	case *ast.Identifier:
+		out.Kind = "Identifier"
+		out.Value = n.Value
+	case *ast.IntegerLiteral:
+		out.Kind = "IntegerLiteral"
+		out.Value = n.Token.Literal
+	case *ast.StringLiteral:
+		out.Kind = "StringLiteral"
+		out.Value = strconv.Quote(n.Value)
+	case *ast.Boolean:
+		out.Kind = "Boolean"
+		out.Value = n.Token.Literal
+	case *ast.PrefixExpression:
+		out.Kind = "PrefixExpression"
+		out.Value = n.Operator
+		add("right", n.Right)
+	case *ast.InfixExpression:
+		out.Kind = "InfixExpression"
+		out.Value = n.Operator
+		add("left", n.Left)
+		add("right", n.Right)
+	case *ast.IfExpression:
+		out.Kind = "IfExpression"
+		add("condition", n.Condition)
+		add("then", n.Consequence)
+		if n.Alternative != nil {
+			add("else", n.Alternative)
+		}
+	case *ast.FunctionLiteral:
+		out.Kind = "FunctionLiteral"
+		params := make([]string, len(n.Parameters))
+		for i, p := range n.Parameters {
+			params[i] = p.Value
+			add("parameter", p)
+		}
+		out.Value = "fn(" + strings.Join(params, ", ") + ")"
+		add("body", n.Body)
+	case *ast.CallExpression:
+		out.Kind = "CallExpression"
+		add("function", n.Function)
+		for _, a := range n.Arguments {
+			add("argument", a)
+		}
+	case *ast.ArrayLiteral:
+		out.Kind = "ArrayLiteral"
+		out.Value = strconv.Itoa(len(n.Elements)) + " elements"
+		for _, e := range n.Elements {
+			add("", e)
+		}
+	case *ast.IndexExpression:
+		out.Kind = "IndexExpression"
+		add("left", n.Left)
+		add("index", n.Index)
+	case *ast.HashLiteral:
+		out.Kind = "HashLiteral"
+		out.Value = strconv.Itoa(len(n.Pairs)) + " pairs"
+		for _, p := range n.Pairs {
+			add("key", p.Key)
+			add("value", p.Value)
+		}
+	default:
+		out.Kind = "Unknown"
+	}
+	return out
 }
 
-func text(src string, start, end int) string {
-	if start < 0 || end > len(src) || start > end {
-		return ""
+// limitedBuffer keeps the first max bytes written to it and drops the rest.
+type limitedBuffer struct {
+	bytes.Buffer
+	max       int
+	truncated bool
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if room := b.max - b.Len(); len(p) > room {
+		b.truncated = true
+		if room > 0 {
+			b.Buffer.Write(p[:room])
+		}
+		return len(p), nil
 	}
-	return src[start:end]
+	return b.Buffer.Write(p)
 }

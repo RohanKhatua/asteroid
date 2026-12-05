@@ -2,22 +2,46 @@
 
 An Interpreter for the Asteroid programming language. Written following the book "Writing An Interpreter In Go" by Thorsten Ball.
 
-## Current Features
+## The language
 
-- [x] Simple Tokenizer (Lexer) - accepts multi-character operators and basic keywords.
-- [x] REPL (Read-Eval-Print-Loop) - accepts single line input and prints the tokens generated.
-- [x] Parser (in progress) - parses `let` and `return` statements; expressions are skipped up to the next semicolon for now.
-- [x] Browser playground - the lexer and parser compiled to WebAssembly (see below).
+Asteroid is a Monkey-style language: integers, booleans, strings, arrays, hashes, `if`/`else`, `let` bindings, first-class functions and closures, and the builtins `len`, `first`, `last`, `rest`, `push` and `puts`.
+
+```
+let map = fn(arr, f) {
+  let iter = fn(arr, acc) {
+    if (len(arr) == 0) { acc } else { iter(rest(arr), push(acc, f(first(arr)))) }
+  };
+  iter(arr, [])
+};
+
+let people = [{"name": "Ada"}, {"name": "Grace"}];
+puts(map(people, fn(p) { "Hello, " + p["name"] }));
+```
+
+The interpreter has three stages:
+
+- **Lexer** (`lexer/`): turns source into tokens, each with its byte span in the source.
+- **Parser** (`parser/`): a Pratt (top-down operator precedence) parser that builds the syntax tree in `ast/`, with spans on every node, and reports errors with positions.
+- **Evaluator** (`evaluator/`, `object/`): a tree-walking interpreter with environments for closures, runtime errors that point at the expression that caused them, and a call-depth limit, so runaway recursion becomes an error instead of a crash.
+
+Run the REPL with `go run .`.
+
+## Known Limitations
+
+- Identifiers are letters and underscores only: `x1` lexes as `x` then `1`.
+- Integers only, no floating point numbers. Strings have no escape sequences.
+- No loops; iteration is recursion (up to 2000 calls deep).
+- Only ASCII is understood outside strings.
 
 ## Try it in the browser
 
-**[asteroid.rohankhatua.dev](https://asteroid.rohankhatua.dev)** runs Asteroid's lexer and parser in your browser. Type a program and watch it become a token stream and a syntax tree; hover a token or a tree node to highlight the source it came from. Example programs show what the parser handles so far and where it stops, and the Share button puts your program in the URL.
+**[asteroid.rohankhatua.dev](https://asteroid.rohankhatua.dev)** runs the whole interpreter in your browser. Run a program and see every stage: its output and value, the token stream and the syntax tree. Hover a token, a tree node or an error to highlight the source it came from. Example programs cover closures, recursion, map/reduce and hashes, and the Share button puts your program in the URL.
 
 How it's built:
 
-- [`inspect`](inspect/inspect.go) runs the lexer and parser over a program and returns the tokens, the tree and the parser errors as JSON-ready data. Tokens carry byte offsets (`Start`, `End`) so the page can map them back to the source.
-- [`cmd/wasm`](cmd/wasm/main.go) compiles that to WebAssembly with the standard Go toolchain (`GOOS=js GOARCH=wasm`) and exposes one function, `asteroidInspect(source)`.
-- [`playground/`](playground) is a Vite + React + TypeScript page with a CodeMirror 6 editor. The wasm runs in a Web Worker; if a run takes more than 2 seconds the worker is killed and restarted, so a hang can't freeze the tab.
+- [`inspect`](inspect/inspect.go) runs the lexer, parser and evaluator over a program and returns the tokens, the tree, errors and the result (output and final value) as JSON-ready data, with byte spans so the page can map everything back to the source.
+- [`cmd/wasm`](cmd/wasm/main.go) compiles that to WebAssembly with the standard Go toolchain (`GOOS=js GOARCH=wasm`) and exposes one function, `asteroidInspect(source, evaluate)`.
+- [`playground/`](playground) is a Vite + React + TypeScript page with a CodeMirror 6 editor. The wasm runs in a Web Worker; if a program runs for more than 2 seconds the worker is killed and replaced, so an endless computation can't freeze the tab.
 - It's deployed as static assets on Cloudflare Workers by [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) on every push to `main`.
 
 To run it locally (needs Go and [Bun](https://bun.sh)):

@@ -34,6 +34,7 @@ export class Inspector {
         const done = this.pending.get(msg.id);
         if (!done) return;
         this.pending.delete(msg.id);
+        if (!msg.ok && msg.dead) this.restart();
         done(msg.ok ? { kind: 'ok', result: msg.result, ms: msg.ms } : { kind: 'error', message: msg.error });
       });
       this.worker.addEventListener('error', (e) => reject(new Error(e.message || 'the inspector worker failed to start')));
@@ -41,7 +42,8 @@ export class Inspector {
     this.ready.catch(() => {}); // surfaced by run()
   }
 
-  async run(source: string): Promise<RunOutcome> {
+  /** Runs a program; with evaluate false it is only lexed and parsed. */
+  async run(source: string, evaluate = true): Promise<RunOutcome> {
     try {
       await this.ready; // loading the wasm doesn't count against the run's deadline
     } catch (e) {
@@ -50,19 +52,24 @@ export class Inspector {
     const id = this.nextId++;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
-        // Kill the stuck worker; anything else in flight is lost with it.
-        this.worker.terminate();
-        for (const [pid, done] of this.pending) if (pid !== id) done({ kind: 'timeout' });
-        this.pending.clear();
-        this.start();
+        this.pending.delete(id);
+        this.restart();
         resolve({ kind: 'timeout' });
       }, TIMEOUT_MS);
       this.pending.set(id, (r) => {
         clearTimeout(timer);
         resolve(r);
       });
-      this.worker.postMessage({ id, source } satisfies Request);
+      this.worker.postMessage({ id, source, evaluate } satisfies Request);
     });
+  }
+
+  /** Kills the worker (a stuck run dies with it) and starts a fresh one. */
+  private restart() {
+    this.worker.terminate();
+    for (const done of this.pending.values()) done({ kind: 'timeout' });
+    this.pending.clear();
+    this.start();
   }
 
   dispose() {

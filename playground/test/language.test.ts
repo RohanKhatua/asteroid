@@ -33,23 +33,33 @@ describe('highlighter', () => {
     ]);
   });
 
+  it('highlights strings, brackets and colons', () => {
+    expect(styles('{"a b": [1]}')).toEqual([
+      ['{', 'punctuation'],
+      ['"a b"', 'string'],
+      [':', 'punctuation'],
+      ['[', 'punctuation'],
+      ['1', 'number'],
+      [']', 'punctuation'],
+      ['}', 'punctuation'],
+    ]);
+    expect(styles('"open')).toEqual([['"open', 'string']]);
+  });
+
   it('marks characters the lexer rejects', () => {
-    expect(styles('"a" 3.1')).toEqual([
-      ['"', 'invalid'],
-      ['a', 'variableName'],
-      ['"', 'invalid'],
+    expect(styles('3.1 @')).toEqual([
       ['3', 'number'],
       ['.', 'invalid'],
       ['1', 'number'],
+      ['@', 'invalid'],
     ]);
   });
 });
 
 describe('examples', () => {
-  it('have unique ids and use only characters the lexer knows, except the illegal-character demo', () => {
+  it('have unique ids and use only characters the lexer knows', () => {
     expect(new Set(examples.map((e) => e.id)).size).toBe(examples.length);
     for (const e of examples) {
-      if (e.id === 'illegal') continue;
       expect(styles(e.source).filter(([, s]) => s === 'invalid'), e.id).toEqual([]);
     }
   });

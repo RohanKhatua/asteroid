@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AstView } from './components/AstView';
 import { Editor } from './components/Editor';
 import { ErrorsView } from './components/ErrorsView';
+import { ResultPanel } from './components/ResultPanel';
 import { TokensView } from './components/TokensView';
 import { Inspector, TIMEOUT_MS, type RunOutcome } from './lib/client';
 import { defaultExample, examples } from './lib/examples';
@@ -9,7 +10,7 @@ import { decodeHash, encodeHash } from './lib/share';
 import type { Span } from './lib/types';
 import { tokenAt, toView, type ResultView } from './lib/view';
 
-type Tab = 'tokens' | 'ast' | 'errors';
+type Tab = 'result' | 'tokens' | 'ast' | 'errors';
 type Status = { kind: 'loading' } | { kind: 'ok'; ms: number } | { kind: 'error'; message: string } | { kind: 'timeout' };
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -21,7 +22,7 @@ export function App() {
   const [view, setView] = useState<ResultView | null>(null);
   const [ranSource, setRanSource] = useState('');
   const [status, setStatus] = useState<Status>({ kind: 'loading' });
-  const [tab, setTab] = useState<Tab>('ast');
+  const [tab, setTab] = useState<Tab>('result');
   const [hover, setHover] = useState<Span | null>(null);
   const [cursor, setCursor] = useState(0);
   const [shared, setShared] = useState(false);
@@ -41,6 +42,13 @@ export function App() {
       setStatus({ kind: 'ok', ms: outcome.ms });
     } else if (outcome.kind === 'timeout') {
       setStatus({ kind: 'timeout' });
+      // Lexing and parsing are quick; show their output for the program that hung.
+      const parsed = await inspector.current!.run(code, false);
+      if (ticket !== latest.current) return;
+      if (parsed.kind === 'ok') {
+        setView({ ...toView(code, parsed.result), timedOut: true });
+        setRanSource(code);
+      }
     } else {
       setStatus({ kind: 'error', message: outcome.message });
     }
@@ -102,7 +110,7 @@ export function App() {
   const fresh = view !== null && ranSource === source;
   const activeToken = view && fresh ? tokenAt(view.tokens, cursor) : -1;
   const illegalTokens = useMemo(() => view?.tokens.filter((t) => t.category === 'illegal') ?? [], [view]);
-  const problems = (view?.errors.length ?? 0) + illegalTokens.length;
+  const problems = (view?.errors.length ?? 0) + illegalTokens.length + (view?.eval?.error ? 1 : 0);
   const example = examples.find((e) => e.id === exampleId);
 
   return (
@@ -121,9 +129,9 @@ export function App() {
           </nav>
         </div>
         <p className="lede">
-          Asteroid is a Monkey-style language from Thorsten Ball’s <cite>Writing an Interpreter in Go</cite>. Its Go
-          lexer and parser run here as WebAssembly, in a Web Worker: type, and watch your code become tokens and a
-          syntax tree.
+          Asteroid is a Monkey-style language from Thorsten Ball’s <cite>Writing an Interpreter in Go</cite>: a lexer,
+          a Pratt parser and a tree-walking evaluator, written in Go and running here as WebAssembly in a Web Worker.
+          Run a program and see every stage: the tokens, the syntax tree, and the result.
         </p>
         <Pipeline view={fresh ? view : null} />
       </header>
@@ -158,13 +166,14 @@ export function App() {
             onRun={() => void run(sourceRef.current)}
             onCursor={setCursor}
             highlight={hover}
-            illegalSpans={fresh ? view.illegal : []}
+            illegalSpans={fresh ? view.marks : []}
           />
           <StatusLine status={status} stale={!fresh && status.kind === 'ok'} />
         </section>
 
         <section className="pane pane-inspector" aria-label="Inspector">
           <div className="tabs" role="tablist">
+            <TabButton id="result" tab={tab} setTab={setTab} label="Result" />
             <TabButton id="tokens" tab={tab} setTab={setTab} label="Tokens" count={view?.tokens.length} />
             <TabButton id="ast" tab={tab} setTab={setTab} label="AST" count={view?.program.children.length} />
             <TabButton id="errors" tab={tab} setTab={setTab} label="Errors" count={problems} alert={problems > 0} />
@@ -172,12 +181,14 @@ export function App() {
           <div className="tab-body" role="tabpanel" aria-label={tab}>
             {!view ? (
               <p className="empty">Loading the interpreter…</p>
+            ) : tab === 'result' ? (
+              <ResultPanel view={view} onHover={setHover} onShowErrors={() => setTab('errors')} />
             ) : tab === 'tokens' ? (
               <TokensView tokens={view.tokens} active={activeToken} onHover={setHover} />
             ) : tab === 'ast' ? (
               <AstView program={view.program} onHover={setHover} />
             ) : (
-              <ErrorsView errors={view.errors} illegal={illegalTokens} onHover={setHover} />
+              <ErrorsView errors={view.errors} runtime={view.eval?.error} illegal={illegalTokens} onHover={setHover} />
             )}
           </div>
         </section>
@@ -185,9 +196,8 @@ export function App() {
 
       <footer className="foot">
         <p>
-          Hover a token or a tree node to see its source. The evaluator is the book’s next chapter and isn’t built yet,
-          so programs are lexed and parsed, not run. Share links keep the program in the URL; nothing is sent to a
-          server.
+          Hover a token, a tree node or an error to see its source. Programs run in your browser with a 2-second limit;
+          share links keep the program in the URL, and nothing is sent to a server.
         </p>
       </footer>
     </div>
@@ -195,14 +205,32 @@ export function App() {
 }
 
 function Pipeline({ view }: { view: ResultView | null }) {
+  let evaluator = '…';
+  let evalState = 'done';
+  if (view?.timedOut) {
+    evaluator = 'stopped at 2 s';
+    evalState = 'bad';
+  } else if (view && !view.eval) {
+    evaluator = 'skipped';
+    evalState = 'todo';
+  } else if (view?.eval?.error) {
+    evaluator = 'runtime error';
+    evalState = 'bad';
+  } else if (view?.eval) {
+    evaluator = view.eval.type ? `→ ${view.eval.type}` : 'no value';
+  }
   const stages = [
     { name: 'Lexer', detail: view ? `${view.tokens.length} tokens` : '…', state: 'done' },
     {
       name: 'Parser',
-      detail: view ? `${view.statements} statements${view.errors.length ? `, ${view.errors.length} errors` : ''}` : '…',
-      state: 'done',
+      detail: view
+        ? view.errors.length
+          ? `${view.errors.length} error${view.errors.length > 1 ? 's' : ''}`
+          : `${view.statements} statements`
+        : '…',
+      state: view?.errors.length ? 'bad' : 'done',
     },
-    { name: 'Evaluator', detail: 'not built yet', state: 'todo' },
+    { name: 'Evaluator', detail: evaluator, state: evalState },
   ];
   return (
     <ol className="pipeline" aria-label="Interpreter stages">
@@ -250,11 +278,11 @@ function StatusLine({ status, stale }: { status: Status; stale: boolean }) {
       text = 'Loading the interpreter (WebAssembly)…';
       break;
     case 'ok':
-      text = stale ? 'Editing…' : `Lexed and parsed in ${status.ms < 1 ? '<1' : status.ms.toFixed(1)} ms`;
+      text = stale ? 'Editing…' : `Ran in ${status.ms < 1 ? '<1' : status.ms.toFixed(1)} ms`;
       cls += ' ok';
       break;
     case 'timeout':
-      text = `Stopped after ${TIMEOUT_MS / 1000} s: the interpreter didn’t finish, so its worker was restarted.`;
+      text = `Stopped after ${TIMEOUT_MS / 1000} s: the program didn’t finish, so its worker was restarted.`;
       cls += ' bad';
       break;
     case 'error':

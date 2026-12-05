@@ -33,3 +33,37 @@ func TestTokenPositionsSpecificOffsets(t *testing.T) {
 		}
 	}
 }
+
+func TestStringsBracketsAndColons(t *testing.T) {
+	input := `"foobar" "foo bar" [1, 2]; {"a": 1} "open`
+	want := []struct {
+		typ token.TokenType
+		lit string
+	}{
+		{token.STRING, "foobar"}, {token.STRING, "foo bar"},
+		{token.LBRACKET, "["}, {token.INT, "1"}, {token.COMMA, ","}, {token.INT, "2"}, {token.RBRACKET, "]"},
+		{token.SEMICOLON, ";"}, {token.LBRACE, "{"}, {token.STRING, "a"}, {token.COLON, ":"},
+		{token.INT, "1"}, {token.RBRACE, "}"}, {token.STRING, "open"}, {token.EOF, ""},
+	}
+	l := New(input)
+	for i, w := range want {
+		tok := l.NextToken()
+		if tok.Type != w.typ || tok.Literal != w.lit {
+			t.Fatalf("token %d: got %s %q, want %s %q", i, tok.Type, tok.Literal, w.typ, w.lit)
+		}
+	}
+	// a string token's span includes its quotes
+	l = New(`x = "hi";`)
+	l.NextToken()
+	l.NextToken()
+	if tok := l.NextToken(); tok.Start != 4 || tok.End != 8 {
+		t.Errorf("string span = [%d,%d), want [4,8)", tok.Start, tok.End)
+	}
+}
+
+func TestUnterminatedStringSpan(t *testing.T) {
+	l := New(`"abc`)
+	if tok := l.NextToken(); tok.Start != 0 || tok.End != 4 {
+		t.Errorf("span = [%d,%d), want [0,4)", tok.Start, tok.End)
+	}
+}
