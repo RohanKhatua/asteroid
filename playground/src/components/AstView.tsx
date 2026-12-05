@@ -13,18 +13,20 @@ export function AstView({ program, onHover }: Props) {
       <ul className="ast-root" role="tree" aria-label="Syntax tree">
         <AstNodeRow node={program} depth={0} onHover={onHover} />
       </ul>
-      {program.children.length === 0 && <p className="empty">No statements yet. Try a let or return.</p>}
+      {program.children.length === 0 && <p className="empty">Nothing parsed yet.</p>}
     </div>
   );
 }
 
+// Below this depth nodes start collapsed, so big programs stay readable.
+const OPEN_DEPTH = 4;
+
 function AstNodeRow({ node, depth, onHover }: { node: NodeView; depth: number; onHover: Props['onHover'] }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(depth < OPEN_DEPTH);
   const hasKids = node.children.length > 0;
-  const label = node.kind === 'Skipped' || node.kind === 'Expression' ? truncate(node.value ?? '') : node.value;
 
   return (
-    <li role="treeitem" aria-expanded={hasKids ? open : undefined} className={`ast-node kind-${node.kind}`}>
+    <li role="treeitem" aria-expanded={hasKids ? open : undefined} className="ast-node">
       <div
         className="ast-row"
         onMouseEnter={() => onHover(node.span)}
@@ -41,11 +43,11 @@ function AstNodeRow({ node, depth, onHover }: { node: NodeView; depth: number; o
         <span className="ast-caret" aria-hidden>
           {hasKids ? (open ? '▾' : '▸') : ''}
         </span>
-        <span className="ast-kind">{node.kind}</span>
-        {label && <code className="ast-value">{label}</code>}
+        {node.role && <span className="ast-role">{node.role}</span>}
+        <span className={`ast-kind${node.kind.endsWith('Statement') ? ' is-statement' : ''}`}>{node.kind}</span>
+        {node.value && <code className="ast-value">{node.value}</code>}
         <span className="ast-where">{node.where}</span>
       </div>
-      {node.note && <p className="ast-note">{node.note}</p>}
       {hasKids && open && (
         <ul role="group">
           {node.children.map((c, i) => (
@@ -55,9 +57,4 @@ function AstNodeRow({ node, depth, onHover }: { node: NodeView; depth: number; o
       )}
     </li>
   );
-}
-
-function truncate(s: string, max = 48): string {
-  const one = s.replace(/\s+/g, ' ').trim();
-  return one.length > max ? `${one.slice(0, max - 1)}…` : one;
 }

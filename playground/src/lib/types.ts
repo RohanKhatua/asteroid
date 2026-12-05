@@ -8,21 +8,38 @@ export interface Token {
   end: number;
 }
 
-export type NodeKind = 'Program' | 'LetStatement' | 'ReturnStatement' | 'Identifier' | 'Expression' | 'Skipped';
-
 export interface AstNode {
-  kind: NodeKind;
+  kind: string;
   value?: string;
-  note?: string;
+  /** What the node is to its parent: condition, body, argument… */
+  role?: string;
   start: number;
   end: number;
   children?: AstNode[];
 }
 
+export interface Problem {
+  message: string;
+  start: number;
+  end: number;
+}
+
+export interface Evaluation {
+  /** Everything the program printed with puts. */
+  output: string;
+  truncated?: boolean;
+  /** The final value, as the REPL prints it; absent if the program has none. */
+  value?: string;
+  type?: string;
+  error?: Problem;
+}
+
 export interface InspectResult {
   tokens: Token[];
   program: AstNode;
-  errors: string[];
+  /** Parse errors. When there are any, the program isn't evaluated. */
+  errors: Problem[];
+  eval?: Evaluation;
 }
 
 /** A source span in editor (UTF-16) offsets. */

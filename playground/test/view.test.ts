@@ -23,12 +23,13 @@ const result: InspectResult = {
     children: [
       {
         kind: 'LetStatement',
+        role: undefined,
         value: 'x',
         start: 0,
         end: 13,
         children: [
           { kind: 'Identifier', value: 'x', start: 4, end: 5 },
-          { kind: 'Expression', value: '"é"', start: 8, end: 12 },
+          { kind: 'Unknown', role: 'value', start: 8, end: 12 },
         ],
       },
     ],
@@ -48,8 +49,7 @@ describe('toView', () => {
   it('labels positions and counts', () => {
     expect(view.program.children[0]!.where).toBe('1:1–13');
     expect(view.statements).toBe(1);
-    expect(view.skipped).toBe(0);
-    expect(view.illegal).toHaveLength(4);
+    expect(view.marks).toHaveLength(4);
   });
 
   it('finds the token under the cursor', () => {
@@ -70,5 +70,22 @@ describe('categorize', () => {
       'illegal',
       'eof',
     ]);
+  });
+});
+
+describe('toView with an evaluation', () => {
+  const src = 'puts(1);\n"é" + 1';
+  const view = toView(src, {
+    tokens: [{ type: 'EOF', literal: '', start: 17, end: 17 }],
+    program: { kind: 'Program', start: 0, end: 17 },
+    errors: [],
+    eval: { output: '1\n', value: undefined, error: { message: 'type mismatch: STRING + INTEGER', start: 9, end: 17 } },
+  });
+
+  it('maps the runtime error span and marks it', () => {
+    expect(view.eval?.output).toBe('1\n');
+    expect(view.eval?.error?.span).toEqual({ from: 9, to: 16 });
+    expect(view.eval?.error?.where).toBe('2:1–8');
+    expect(view.marks).toEqual([{ from: 9, to: 16 }]);
   });
 });

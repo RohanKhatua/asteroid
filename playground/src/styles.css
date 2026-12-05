@@ -1,6 +1,7 @@
 /* Asteroid Playground: white paper, black ink, and the code green that marks
    programming work on rohankhatua.dev. Green means "the interpreter did
-   this"; blue is for links and numbers; red only for problems. */
+   this"; blue is for links and numbers, violet for strings, red only for
+   problems. */
 
 :root {
   --paper: #ffffff;
@@ -13,6 +14,7 @@
   --accent-ink: #1a7f37; /* green dark enough for small text on white */
   --accent-wash: #e6f4ea;
   --link: #1e6fd9;
+  --string: #8250df;
   --danger: #cf222e;
   --danger-wash: #ffebe9;
   --hover-wash: #fff3b0;
@@ -53,8 +55,12 @@ a {
 }
 
 code,
-kbd {
+kbd,
+pre,
+.editor .cm-scroller {
   font-family: var(--mono);
+  /* show == and != as typed: this is a page about tokens */
+  font-variant-ligatures: none;
 }
 
 .sr-only {
@@ -170,6 +176,14 @@ h1 {
 
 .stage-done .stage-detail {
   color: var(--accent-ink);
+}
+
+.stage-bad {
+  background: var(--danger-wash);
+}
+
+.stage-bad .stage-detail {
+  color: var(--danger);
 }
 
 .stage-todo {
@@ -483,6 +497,14 @@ select {
   color: var(--link);
 }
 
+.cat-string {
+  border-left-color: var(--string);
+}
+
+.cat-string .token-type {
+  color: var(--string);
+}
+
 .cat-ident {
   border-left-color: var(--ink);
 }
@@ -543,9 +565,17 @@ select {
   font-weight: 700;
 }
 
-.kind-LetStatement > .ast-row .ast-kind,
-.kind-ReturnStatement > .ast-row .ast-kind {
+.ast-kind.is-statement {
   color: var(--accent-ink);
+}
+
+.ast-role {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 5px;
 }
 
 .ast-value {
@@ -562,23 +592,6 @@ select {
   font-family: var(--mono);
   font-size: 0.75rem;
   color: #8a8a85;
-}
-
-.ast-note {
-  margin: -2px 0 4px 26px;
-  font-size: 0.78rem;
-  color: var(--muted);
-}
-
-.kind-Expression > .ast-row .ast-kind,
-.kind-Skipped > .ast-row .ast-kind {
-  color: var(--muted);
-  font-weight: 600;
-}
-
-.kind-Skipped > .ast-row {
-  border: 1px dashed #c4c4bf;
-  margin: 4px 0;
 }
 
 /* Errors */
@@ -605,6 +618,102 @@ select {
   border-radius: 0 6px 6px 0;
   font-family: var(--mono);
   font-size: 0.82rem;
+}
+
+.problem-where {
+  color: var(--muted);
+  margin-right: 6px;
+}
+
+.problem.runtime {
+  font-family: var(--sans);
+  font-size: 0.9rem;
+}
+
+.problem.runtime .problem-where {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+
+.hint {
+  margin: 0 4px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+/* Result */
+
+.result section + section {
+  margin-top: 14px;
+}
+
+.result h3 {
+  margin: 4px 4px 8px;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.output,
+.value pre {
+  margin: 0;
+  padding: 12px 14px;
+  font-family: var(--mono);
+  font-size: 0.86rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: 8px;
+}
+
+.output {
+  background: var(--ink);
+  color: var(--paper);
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.truncated {
+  display: block;
+  margin-top: 6px;
+  color: #b9b9b4;
+}
+
+.value {
+  border: 1.5px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent-wash);
+}
+
+.value pre {
+  font-size: 1.05rem;
+  font-weight: 700;
+  padding-top: 2px;
+}
+
+.value-type {
+  display: block;
+  padding: 8px 14px 0;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  color: var(--accent-ink);
+}
+
+.empty.small {
+  font-size: 0.88rem;
+}
+
+.linkish {
+  font: inherit;
+  color: var(--link);
+  background: none;
+  border: none;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  cursor: pointer;
 }
 
 .foot {

@@ -77,6 +77,16 @@ func (l *Lexer) NextToken() token.Token {
 		}
 	case ';':
 		tok = newToken(token.SEMICOLON, l.ch)
+	case ':':
+		tok = newToken(token.COLON, l.ch)
+	case '[':
+		tok = newToken(token.LBRACKET, l.ch)
+	case ']':
+		tok = newToken(token.RBRACKET, l.ch)
+	case '"':
+		// An unterminated string runs to the end of the input.
+		tok.Type = token.STRING
+		tok.Literal = l.readString()
 	case '(':
 		tok = newToken(token.LPAREN, l.ch)
 	case ')':
@@ -127,7 +137,8 @@ func (l *Lexer) NextToken() token.Token {
 		// past the end, position keeps growing; pin EOF to the end of input
 		tok.Start, tok.End = len(l.input), len(l.input)
 	} else {
-		tok.Start, tok.End = start, l.position
+		// min: an unterminated string ends at the end of input
+		tok.Start, tok.End = start, min(l.position, len(l.input))
 	}
 	return tok
 }
@@ -148,6 +159,19 @@ func (l *Lexer) readIdentifier() string {
 		l.readChar()
 	}
 
+	return l.input[position:l.position]
+}
+
+// readString reads the characters between double quotes. It leaves the
+// lexer on the closing quote (or at the end of input if there is none).
+func (l *Lexer) readString() string {
+	position := l.position + 1
+	for {
+		l.readChar()
+		if l.ch == '"' || l.ch == 0 {
+			break
+		}
+	}
 	return l.input[position:l.position]
 }
 

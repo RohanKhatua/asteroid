@@ -1,8 +1,10 @@
 package repl
 
 import (
+	"asteroid/evaluator"
 	"asteroid/lexer"
-	"asteroid/token"
+	"asteroid/object"
+	"asteroid/parser"
 	"bufio"
 	"fmt"
 	"io"
@@ -15,6 +17,9 @@ const PROMPT = ">> "
 
 func Start(in io.Reader, out io.Writer) {
 	scanner := bufio.NewScanner(in)
+	// one environment for the whole session, so bindings carry across lines
+	env := object.NewEnvironment()
+	env.SetOutput(out)
 
 	// Gracefully handle the exit of the REPL
 	sigChan := make(chan os.Signal, 1)
@@ -27,7 +32,7 @@ func Start(in io.Reader, out io.Writer) {
 	}()
 
 	for {
-		fmt.Print(PROMPT)
+		fmt.Fprint(out, PROMPT)
 		scanned := scanner.Scan()
 		if !scanned {
 			return
@@ -41,11 +46,17 @@ func Start(in io.Reader, out io.Writer) {
 			continue
 		}
 
-		l := lexer.New(line)
+		p := parser.New(lexer.New(line))
+		program := p.ParseProgram()
+		if errs := p.Errors(); len(errs) > 0 {
+			for _, msg := range errs {
+				fmt.Fprintf(out, "\tparse error: %s\n", msg)
+			}
+			continue
+		}
 
-		for tok := l.NextToken(); tok.Type != token.EOF; {
-			fmt.Printf("%+v\n", tok)
-			tok = l.NextToken()
+		if evaluated := evaluator.Eval(program, env); evaluated != nil {
+			fmt.Fprintln(out, evaluated.Inspect())
 		}
 	}
 }
