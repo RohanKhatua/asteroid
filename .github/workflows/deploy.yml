@@ -1,0 +1,109 @@
+# Deploys to Cloudflare Workers (https://asteroid.rohankhatua.dev) on every push to main.
+#
+# The standard deploy workflow for rohankhatua.dev projects. The template lives
+# in port2 (templates/deploy-worker.yml) and the /add-project skill copies it
+# into each repo, since public repos can't call a workflow from a private one.
+#
+# Repository settings it relies on (`bun run projects:sync --apply` in port2
+# sets them):
+#   secrets.CLOUDFLARE_API_TOKEN
+#   vars.CLOUDFLARE_ACCOUNT_ID
+# It runs the repo's own `deploy` script (`opennextjs-cloudflare build &&
+# opennextjs-cloudflare deploy`, or `wrangler deploy`), after `lint`,
+# `type-check`/`typecheck` and `test` if the repo has them.
+
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One production deploy at a time; a newer push waits rather than racing.
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  SITE: https://asteroid.rohankhatua.dev
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: playground
+    steps:
+      - name: Check deploy credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        working-directory: .
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID. Run 'bun run projects:sync --apply' in port2."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      # The playground's build compiles the interpreter to WebAssembly
+      # (playground/scripts/build-wasm.ts), so the runner needs Go.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # Bun if the repo has a Bun lockfile, otherwise Node and npm.
+      - name: Pick package manager
+        id: pm
+        run: |
+          if [ -f bun.lock ] || [ -f bun.lockb ]; then
+            printf 'run=bun run\ninstall=bun install --frozen-lockfile\nbun=true\n' >> "$GITHUB_OUTPUT"
+          else
+            printf 'run=npm run\ninstall=npm ci\nbun=false\n' >> "$GITHUB_OUTPUT"
+          fi
+      # Third-party actions are pinned to a commit so a moved tag can't change
+      # what runs with the deploy token (same pin as port2's deploy.yml).
+      - if: steps.pm.outputs.bun == 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - if: steps.pm.outputs.bun != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: ${{ steps.pm.outputs.install }}
+
+      - name: Lint, type-check and test
+        run: |
+          for script in lint type-check typecheck test; do
+            if node -e "process.exit(require('./package.json').scripts?.['$script'] ? 0 : 1)"; then
+              echo "::group::$script"; ${{ steps.pm.outputs.run }} "$script"; echo "::endgroup::"
+            fi
+          done
+
+      - name: Build and deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: ${{ steps.pm.outputs.run }} deploy
+
+      # Cloudflare's bot protection sometimes challenges GitHub's runners
+      # (cf-mitigated: challenge); that is a warning, not a failed deploy.
+      - name: Smoke test
+        working-directory: .
+        run: |
+          out=$(curl -sS -o /dev/null -D - -w '%{http_code}' --retry 5 --retry-delay 5 "$SITE" || true)
+          status=$(printf '%s' "$out" | tail -n 1)
+          echo "$SITE: $status"
+          if [ "$status" -ge 200 ] && [ "$status" -lt 400 ]; then exit 0; fi
+          if grep -qi '^cf-mitigated: challenge' <<< "$out"; then
+            echo "::warning::Cloudflare challenged the runner on $SITE; check it from a browser"
+            exit 0
+          fi
+          echo "::error::$SITE returned $status"
+          exit 1

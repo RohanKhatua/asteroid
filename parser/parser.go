@@ -77,7 +77,8 @@ func (p *Parser) parseLetStatement() *ast.LetStatement {
 
 	// Currently, we skip tokens unless we get to a semicolon
 	// effectively skipping over the expression part
-	for !p.curTokenIs(token.SEMICOLON) {
+	// (stop at EOF too, or a missing semicolon would loop forever)
+	for !p.curTokenIs(token.SEMICOLON) && !p.curTokenIs(token.EOF) {
 		p.nextToken()
 	}
 
@@ -91,7 +92,8 @@ func (p *Parser) parseReturnStatement() *ast.ReturnStatement {
 
 	// skip over the expression
 
-	for !p.curTokenIs(token.SEMICOLON) {
+	// (stop at EOF too, or a missing semicolon would loop forever)
+	for !p.curTokenIs(token.SEMICOLON) && !p.curTokenIs(token.EOF) {
 		p.nextToken()
 	}
 

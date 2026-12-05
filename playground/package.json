@@ -1,0 +1,32 @@
+{
+  "name": "asteroid-playground",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "wasm": "bun scripts/build-wasm.ts",
+    "dev": "bun run wasm && vite",
+    "build": "bun run wasm && vite build",
+    "preview": "vite preview",
+    "typecheck": "bun run wasm && tsc -b",
+    "test": "bun run wasm && vitest run",
+    "deploy": "bun run build && wrangler deploy"
+  },
+  "dependencies": {
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.2",
+    "@lezer/highlight": "1.2.5",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.1",
+    "vitest": "5.1.2",
+    "wrangler": "4.171.0"
+  }
+}

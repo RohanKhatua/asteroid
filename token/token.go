@@ -5,6 +5,10 @@ type TokenType string
 type Token struct {
 	Type    TokenType
 	Literal string
+	// Start and End are byte offsets into the lexer's input: the token is
+	// input[Start:End]. The playground uses them to highlight source spans.
+	Start int
+	End   int
 }
 
 // Define the token types - these are the types of tokens that the lexer can produce.
