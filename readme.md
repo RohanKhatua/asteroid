@@ -40,11 +40,5 @@ Go tests: `go test ./...` from the repository root.
 
 | Language | Files | Lines | Blanks | Comments | Lines of Code |
 |----------|-------|-------|---------|-----------|---------------|
-| Go | 11 | 1021 | 127 | 104 | 790 |
-| YAML | 2 | 138 | 21 | 15 | 102 |
-| License | 1 | 21 | 4 | 0 | 17 |
-| Markdown | 1 | 26 | 8 | 0 | 18 |
-| gitignore | 1 | 2 | 0 | 0 | 2 |
-| Total | 16 | 1208 | 160 | 119 | 929 |
 
 <!---end--->
